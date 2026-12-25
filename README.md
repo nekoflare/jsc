@@ -11,12 +11,13 @@ subset of it: closures, classes, generators, async functions, destructuring,
 included. The C it writes is GNU C11, for GCC and Clang.
 
 **It isn't a program's whole way to an executable.** The C calls a runtime (the
-garbage collector, objects, strings, the built-ins, promises), which is a part of
-TypeScriptOS's kernel, in its `kernel/runtime/`: `compiled.h` there is what the C
-includes, and the two go together, version by version. So are the tests there
-(`tests/`: programs whose output is compared with node's, more than 170, and
-test262). Where a comment here names a file in `kernel/` or `packages/`, it's one
-of that repository's.
+garbage collector, objects, strings, the built-ins, promises):
+[jsc-freestnd-env](https://github.com/nekoflare/jsc-freestnd-env), which needs no C
+library and no operating system, and has one for Linux to try it with. The two go
+together, version by version; TypeScriptOS has both as submodules, and the tests of
+the language (`tests/` there: programs whose output is compared with node's, more
+than 170, and test262). Where a comment here names a file in `kernel/runtime/`, it's
+the runtime's, and in the rest of `kernel/`, or in `packages/`, TypeScriptOS's.
 
 ## Using it
 
@@ -26,6 +27,9 @@ It takes a Node.js that runs TypeScript as it is (26 is what it's tested with):
 npm install
 node src/main.ts hello.js -o hello.c
 ```
+
+What becomes of `hello.c` then is in
+[the runtime's README](https://github.com/nekoflare/jsc-freestnd-env#using-it).
 
 The rest of its options is at the top of [src/main.ts](src/main.ts): a program's
 modules compiled one at a time (`--module-id`), the architecture (`--arch`:
