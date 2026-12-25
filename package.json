@@ -1,9 +1,9 @@
 {
-  "name": "jsosc",
+  "name": "jsc",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "bin": { "jsosc": "src/main.ts" },
+  "bin": { "jsc": "src/main.ts" },
   "dependencies": {
     "oxc-parser": "^0.161.0"
   },

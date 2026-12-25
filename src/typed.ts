@@ -45,15 +45,15 @@ const I32_MAX = 2 ** 31 - 1;
 
 /** The element type of each kind (may_alias, compiled.h), and whether it is a signed integer. */
 const TA_TYPES: [string, boolean][] = [
-  ["jsosc_i8", true],
-  ["jsosc_u8", false],
-  ["jsosc_u8", false],
-  ["jsosc_i16", true],
-  ["jsosc_u16", false],
-  ["jsosc_i32", true],
-  ["jsosc_u32", false],
-  ["jsosc_f32", false],
-  ["jsosc_f64", false],
+  ["jsc_i8", true],
+  ["jsc_u8", false],
+  ["jsc_u8", false],
+  ["jsc_i16", true],
+  ["jsc_u16", false],
+  ["jsc_i32", true],
+  ["jsc_u32", false],
+  ["jsc_f32", false],
+  ["jsc_f64", false],
 ];
 const UINT8_CLAMPED = 2;
 const FLOAT32 = 7;
@@ -157,10 +157,10 @@ proto.boxVal = function (cx, v) {
     case "boxed":
       return v.v;
     case "f64":
-      return cx.fb.value("jsval", `jsosc_box(${v.v})`);
+      return cx.fb.value("jsval", `jsc_box(${v.v})`);
     case "i32":
     case "int":
-      return cx.fb.value("jsval", `jsosc_double_bits((double)${v.v})`);
+      return cx.fb.value("jsval", `jsc_double_bits((double)${v.v})`);
   }
 };
 
@@ -522,7 +522,7 @@ proto.tryNumCompare = function (cx, e0) {
     const y = this.asF64(cx, r);
     return fb.value("int", `${x} ${pred} ${y}`);
   }
-  const nums = check.map((v) => `jsosc_number(${v})`).join(" && ");
+  const nums = check.map((v) => `jsc_number(${v})`).join(" && ");
   const slot = fb.slot("cmp", "int");
   const fastL = fb.label("cmp_num");
   const slowL = fb.label("cmp_generic");
@@ -550,7 +550,7 @@ proto.viewReadBoxed = function (cx, m) {
   if (!vb) return null;
   const [view, b] = vb;
   const i = this.uncheckedIndex(cx, m);
-  if (i !== null) return cx.fb.value("jsval", `jsosc_box(${this.viewElem(cx, view, i)})`);
+  if (i !== null) return cx.fb.value("jsval", `jsc_box(${this.viewElem(cx, view, i)})`);
   let k = this.texpr(cx, m.property);
   if (k.k === "boxed") k = { k: "f64", v: this.asF64(cx, k) };
   return this.viewGet(cx, view, b, k, true);
@@ -582,12 +582,12 @@ proto.viewLoad = function (cx, obj, kind) {
     const array = fb.slot("viewed");
     fb.emit(`${array} = ${obj};`);
     const w = fb.slot("view", "struct tsos_view" as CType);
-    fb.emit(`${w} = jsosc_view(${array});`);
+    fb.emit(`${w} = jsc_view(${array});`);
     return { ...this.sdkView(cx, w), kind: kind ?? `${w}.kind`, module: { global: array, name: "" } };
   }
   const field = (f: string) => {
     const slot = fb.slot("view", "uint64_t");
-    fb.emit(`${slot} = JSOSC_SLOT(${obj}, ${f});`);
+    fb.emit(`${slot} = JSC_SLOT(${obj}, ${f});`);
     return slot;
   };
   const data = field("TA_DATA");
@@ -608,16 +608,16 @@ proto.sdkView = function (cx, w) {
  * The view of a module's `const t = new Int8Array(...)` (or a `var` nothing
  * reassigns), from its global, at the function's start: that binding only
  * ever holds that typed array, once it's initialised. Before, it holds
- * `HOLE` (or undefined), and the view is empty (JSOSC_ZERO_VIEW).
+ * `HOLE` (or undefined), and the view is empty (JSC_ZERO_VIEW).
  */
 proto.viewModule = function (cx, global, name, kind) {
   const fb = cx.fb;
   const g = fb.prelude("jsval", global);
   if (this.sdk) {
-    const w = fb.prelude("struct tsos_view" as CType, `jsosc_view(${g})`);
+    const w = fb.prelude("struct tsos_view" as CType, `jsc_view(${g})`);
     return { data: fb.prelude("uint64_t", `(uint64_t)(uintptr_t)${w}.data`), len: fb.prelude("uint64_t", `${w}.length`), kind, module: { global, name } };
   }
-  const cell = fb.prelude("void *", `${g} == JS_HOLE || ${g} == JS_UNDEFINED ? (void *)JSOSC_ZERO_VIEW : (void *)js_as_cell(${g})`);
+  const cell = fb.prelude("void *", `${g} == JS_HOLE || ${g} == JS_UNDEFINED ? (void *)JSC_ZERO_VIEW : (void *)js_as_cell(${g})`);
   const data = fb.prelude("uint64_t", `jsos_cell_values((jsos_cell *)${cell})[TA_DATA]`);
   const len = fb.prelude("uint64_t", `jsos_cell_values((jsos_cell *)${cell})[OBJ_LENGTH]`);
   return { data, len, kind, module: { global, name } };
@@ -731,10 +731,10 @@ proto.viewStore = function (cx, view, i, v) {
     else if (kind === FLOAT32) x = cx.fb.value("float", `(float)${this.asF64(cx, v)}`);
     else if (kind === UINT8_CLAMPED) {
       const d = this.asF64(cx, v);
-      x = cx.fb.value("uint8_t", `jsosc_clamp_u8(${d})`);
+      x = cx.fb.value("uint8_t", `jsc_clamp_u8(${d})`);
     } else {
       const w = this.asI32(cx, v);
-      x = ty === "jsosc_i32" ? w : `(${ty})${w}`;
+      x = ty === "jsc_i32" ? w : `(${ty})${w}`;
     }
     cx.fb.emit(`((${ty} *)${data})[${i}] = ${x};`);
   });
@@ -809,7 +809,7 @@ proto.viewGet = function (cx, view, _b, k, boxed) {
   const data = this.viewData(cx, view);
   this.perKind(cx, view, (kind) => {
     const d = fb.value("double", `(double)((${TA_TYPES[kind][0]} *)${data})[${i}]`);
-    fb.emit(`${out} = ${boxed ? `jsosc_box(${d})` : d};`);
+    fb.emit(`${out} = ${boxed ? `jsc_box(${d})` : d};`);
   });
   fb.br(done);
   // Not an element (out of range, -1, 1.5): undefined, since numeric keys
@@ -1051,7 +1051,7 @@ proto.versionedBody = function (cx, src, views, nums, stmts, small) {
   const numValues: string[] = [];
   for (const name of nums) {
     const v = readBinding(fb, cx.lookup(name)!);
-    conds.push(`jsosc_number(${v})`);
+    conds.push(`jsc_number(${v})`);
     numValues.push(v);
   }
   const fast = fb.label("typed");
@@ -1063,7 +1063,7 @@ proto.versionedBody = function (cx, src, views, nums, stmts, small) {
   // The numbers, unboxed, in double slots of their own.
   const numSlots = numValues.map((v) => {
     const slot = fb.slot("param", "double");
-    fb.emit(`${slot} = jsosc_bits_double(${v});`);
+    fb.emit(`${slot} = jsc_bits_double(${v});`);
     return slot;
   });
   const dynamic = fb.label("typed_dynamic");
@@ -1338,8 +1338,8 @@ proto.countedFor = function (cx, s, counted) {
   if (c.bound.k === "expr") bound = this.invariantValue(cx, c.bound.e);
   else {
     const v = readBinding(fb, c.bound.b);
-    isNumber = fb.value("int", `jsosc_number(${v})`);
-    bound = fb.value("double", `${isNumber} ? jsosc_bits_double(${v}) : 0.0`);
+    isNumber = fb.value("int", `jsc_number(${v})`);
+    bound = fb.value("double", `${isNumber} ? jsc_bits_double(${v}) : 0.0`);
   }
   // i < b is i < ceil(b) for integers, i <= b is i < floor(b) + 1.
   const limit = c.inclusive ? fb.value("double", `__builtin_floor(${bound}) + 1.0`) : fb.value("double", `__builtin_ceil(${bound})`);
@@ -1350,7 +1350,7 @@ proto.countedFor = function (cx, s, counted) {
   // -0 compares equal to 0 but must stay -0.
   const ok = fb.value(
     "int",
-    `${sOk} && (double)${si} == ${start} && jsosc_double_bits(${start}) != 0x8000000000000000ull && ${lOk} && ${isNumber}`,
+    `${sOk} && (double)${si} == ${start} && jsc_double_bits(${start}) != 0x8000000000000000ull && ${lOk} && ${isNumber}`,
   );
   const fast = fb.label("counted");
   const generic = fb.label("counted_generic");
@@ -1534,7 +1534,7 @@ proto.tryMathCall = function (cx, call) {
   let r: string;
   switch (name) {
     case "sqrt":
-      r = unary("jsosc_sqrt");
+      r = unary("jsc_sqrt");
       break;
     case "floor":
       r = unary("__builtin_floor");
@@ -1574,7 +1574,7 @@ proto.tryMathCall = function (cx, call) {
       const lt = min ? "<" : ">";
       for (let i = 0; i < args.length; i++) {
         const x = this.asF64(cx, arg(i));
-        const eq = `jsosc_bits_double(jsosc_double_bits(${r}) ${min ? "|" : "&"} jsosc_double_bits(${x}))`;
+        const eq = `jsc_bits_double(jsc_double_bits(${r}) ${min ? "|" : "&"} jsc_double_bits(${x}))`;
         r = fb.value("double", `${r} != ${r} || ${x} != ${x} ? ${r} + ${x} : ${r} ${lt} ${x} ? ${r} : ${x} ${lt} ${r} ? ${x} : ${eq}`);
       }
       break;
@@ -1597,7 +1597,7 @@ proto.tryMathCall = function (cx, call) {
       for (let i = 0; i < n; i++) xs.push(this.asF64(cx, arg(i)));
       // Arguments past the ones it takes were evaluated above, but aren't converted.
       if (this.sdk) {
-        r = fb.value("double", `jsosc_math(${this.builtin("Math")}, ${this.stringConst(cx, name)}, ${n}, (double[]){${xs.join(", ")}})`);
+        r = fb.value("double", `jsc_math(${this.builtin("Math")}, ${this.stringConst(cx, name)}, ${n}, (double[]){${xs.join(", ")}})`);
         break;
       }
       r = fb.value("double", `jsos_libm_${name}(${xs.join(", ")})`);

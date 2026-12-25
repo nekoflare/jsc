@@ -716,7 +716,7 @@ proto.taggedTemplate = function (cx, t) {
     this.stringTable(`jstplc_${id}`, cooked);
     this.stringTable(`jstplr_${id}`, raw);
     // Per agent, like inline caches: thread-local, in the block the GC scans.
-    this.module.addGlobal(`static _Thread_local jsval jstpl_${id} JSOSC_TLS __attribute__((aligned(8))) = JS_UNDEFINED;`);
+    this.module.addGlobal(`static _Thread_local jsval jstpl_${id} JSC_TLS __attribute__((aligned(8))) = JS_UNDEFINED;`);
   }
   const strings = cx.fb.value("jsval", `${this.sdk ? "tsos" : "jsos"}_template_object(&jstpl_${id}, jstplc_${id}, jstplr_${id}, ${n})`);
   const args = [strings, ...t.quasi.expressions.map((e: Node) => this.expr(cx, e))];
@@ -763,8 +763,8 @@ proto.argv = function (cx, args) {
 proto.icGlobal = function (call = false) {
   if (this.sdk) return this.sdk.cache();
   const name = `jsic_${this.nextIc++}`;
-  if (call) this.module.addGlobal(`static _Thread_local jsval ${name}[8] JSOSC_CALL_IC = {JS_UNDEFINED, 0, JS_UNDEFINED, 0, 0, 0, JSOS_IC_NO_FN, 0};`);
-  else this.module.addGlobal(`static _Thread_local jsval ${name}[6] JSOSC_IC = {JS_UNDEFINED, 0, JS_UNDEFINED, 0, 0, 0};`);
+  if (call) this.module.addGlobal(`static _Thread_local jsval ${name}[8] JSC_CALL_IC = {JS_UNDEFINED, 0, JS_UNDEFINED, 0, 0, 0, JSOS_IC_NO_FN, 0};`);
+  else this.module.addGlobal(`static _Thread_local jsval ${name}[6] JSC_IC = {JS_UNDEFINED, 0, JS_UNDEFINED, 0, 0, 0};`);
   return name;
 };
 
@@ -893,7 +893,7 @@ proto.objectLiteralTable = function (cx, o) {
   this.stringTable(`jskeys_${id}`, props.map(([units]) => units));
   if (!this.sdk) {
     const ic = "{JS_UNDEFINED, 0, JS_UNDEFINED, 0, 0, 0}";
-    this.module.addGlobal(`static _Thread_local jsval jsics_${id}[${n}][6] JSOSC_IC = {${Array(n).fill(ic).join(", ")}};`);
+    this.module.addGlobal(`static _Thread_local jsval jsics_${id}[${n}][6] JSC_IC = {${Array(n).fill(ic).join(", ")}};`);
   }
   const isGlobal = (name: string, at: number) => cx.resolve(name, at) === null;
   const consts: bigint[] = [];

@@ -781,7 +781,7 @@ proto.switchCases = function (cx, s, disc, endL) {
     const dfltI = ints.indexOf(null);
     const dfltL = dfltI < 0 ? endL : bodies[dfltI];
     const numL = fb.label("switch_num");
-    fb.cbr(`jsosc_number(${disc})`, numL, dfltL);
+    fb.cbr(`jsc_number(${disc})`, numL, dfltL);
     fb.block(numL);
     const d = fb.value("double", `js_as_double(${disc})`);
     const intL = fb.label("switch_int");

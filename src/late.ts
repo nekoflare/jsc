@@ -13,7 +13,7 @@
 // Which imports are late only the build knows (kernel/tools/modules.mjs). It
 // says so in the module's source, in a comment on its last line:
 //
-//   //# jsosc-late {"late":["net/tls"],"outward":["connect"]}
+//   //# jsc-late {"late":["net/tls"],"outward":["connect"]}
 //
 // `late`: the IDs of the modules this one imports from other libraries than
 // its own; `outward`: which names it exports to such importers.
@@ -24,7 +24,7 @@ export interface Links {
   outward: string[];
 }
 
-const LINE = /^\/\/# jsosc-late (\{.*\})\s*$/m;
+const LINE = /^\/\/# jsc-late (\{.*\})\s*$/m;
 
 /** What a module's source says of late imports. */
 export function linksOf(source: string): Links {
@@ -35,7 +35,7 @@ export function linksOf(source: string): Links {
 /** The line that says it, or "" if there's nothing to say. */
 export function linksLine(l: Links): string {
   if (!l.late.length && !l.outward.length) return "";
-  return `//# jsosc-late ${JSON.stringify({ late: [...l.late].sort(), outward: [...l.outward].sort() })}\n`;
+  return `//# jsc-late ${JSON.stringify({ late: [...l.late].sort(), outward: [...l.outward].sort() })}\n`;
 }
 
 /** The record of module `id`, a library's: a `struct jsos_late`. */
@@ -58,7 +58,7 @@ export function programSide(modules: LateModule[]): string {
   for (const m of [...modules].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     out += `\nstruct jsos_late ${lateRecord(m.id)} __attribute__((section("jsos_late"), used, aligned(8))) = {${quote(m.id)}, ${quote(m.file)}, 0, 0};\n`;
     for (const name of [...m.outward].sort())
-      out += `_Thread_local jsval ${exportVariable(m.id, name)} JSOSC_TLS __attribute__((aligned(8))) = JS_HOLE;\n`;
+      out += `_Thread_local jsval ${exportVariable(m.id, name)} JSC_TLS __attribute__((aligned(8))) = JS_HOLE;\n`;
   }
   return out;
 }

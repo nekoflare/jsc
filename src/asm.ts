@@ -174,16 +174,16 @@ function parseSpec(call: Node, variant: string): Spec {
 /** A JS value as an operand of `type`. */
 function toC(type: string, v: string): string {
   const t = TYPES[type];
-  if (t.ptr) return `jsosc_asm_ptr(${v})`;
+  if (t.ptr) return `jsc_asm_ptr(${v})`;
   if (t.float) return `(${t.c})jsosf_to_double(${v})`;
-  return `(${t.c})jsosc_asm_int(${v})`;
+  return `(${t.c})jsc_asm_int(${v})`;
 }
 
 /** An operand of `type` as a JS value. */
 function fromC(type: string, v: string): string {
   const t = TYPES[type];
-  if (t.ptr) return `jsosc_box((double)(uintptr_t)${v})`;
-  return `jsosc_box((double)${v})`;
+  if (t.ptr) return `jsc_box((double)(uintptr_t)${v})`;
+  return `jsc_box((double)${v})`;
 }
 
 const proto = Compiler.prototype;

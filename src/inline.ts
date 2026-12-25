@@ -418,7 +418,7 @@ proto.findInlinableMethods = function (program) {
       if (!f.body || f.body.end - f.body.start > MAX_BODY || !simple(f, true)) continue;
       if (!namesSeen(f.body, f)) continue;
       const global = `jsmth_${this.methodGlobals.size}`;
-      this.module.addGlobal(`static _Thread_local jsval ${global} JSOSC_TLS = JS_HOLE;`);
+      this.module.addGlobal(`static _Thread_local jsval ${global} JSC_TLS = JS_HOLE;`);
       this.methodGlobals.set(f, global);
       const byName = m.kind === "get" ? this.inlinableGetters : this.inlinableMethods;
       const list = byName.get(m.key.name) ?? [];
@@ -505,7 +505,7 @@ proto.tryInlineGetter = function (cx, m) {
   const obj = this.expr(cx, m.object);
   const key = this.stringConst(cx, m.property.name);
   const ic = this.icGlobal();
-  const getter = fb.value("jsval", `jsosc_ic_getter(${obj}, ${ic})`);
+  const getter = fb.value("jsval", `jsc_ic_getter(${obj}, ${ic})`);
   const result = fb.slot("getter_ret", "jsval");
   const inlineL = fb.label("getter_inline");
   const getL = fb.label("getter_get");

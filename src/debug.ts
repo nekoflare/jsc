@@ -19,7 +19,7 @@ interface Segment {
   colOrig: number;
 }
 
-/** What jsosc uses of a source map (version 3). */
+/** What jsc uses of a source map (version 3). */
 export interface SourceMap {
   sources: string[];
   sourceRoot: string;

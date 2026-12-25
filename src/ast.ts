@@ -1,4 +1,4 @@
-// The JavaScript jsosc compiles, as oxc's parser gives it: ESTree, with
+// The JavaScript jsc compiles, as oxc's parser gives it: ESTree, with
 // offsets in UTF-16 code units (`start`, `end`), and its early errors
 // (redeclarations, labels, `break` targets, ...).
 import { parseSync } from "oxc-parser";

@@ -636,13 +636,13 @@ export interface PatternIter {
 
 /** The value slot `i` of the cell `v` points to, as an lvalue. */
 export function cellSlot(v: string, i: number): string {
-  return `JSOSC_SLOT(${v}, ${i})`;
+  return `JSC_SLOT(${v}, ${i})`;
 }
 
 export function readBinding(fb: FunctionBuilder, b: Binding): string {
-  if (b.intRange) return fb.value("jsval", `jsosc_double_bits((double)${b.ptr})`);
-  if (b.intSlot) return fb.value("jsval", `jsosc_double_bits((double)${b.intSlot})`);
-  if (b.numeric) return fb.value("jsval", `jsosc_box(${b.ptr})`);
+  if (b.intRange) return fb.value("jsval", `jsc_double_bits((double)${b.ptr})`);
+  if (b.intSlot) return fb.value("jsval", `jsc_double_bits((double)${b.intSlot})`);
+  if (b.numeric) return fb.value("jsval", `jsc_box(${b.ptr})`);
   const v = fb.value("jsval", b.volatile ? `*(volatile jsval *)&${b.ptr}` : b.ptr);
   if (!b.boxed) return v;
   return fb.value("jsval", cellSlot(v, 0));
@@ -663,7 +663,7 @@ export function writeBinding(fb: FunctionBuilder, b: Binding, v: string): void {
     const bx = fb.value("jsval", b.volatile ? `*(volatile jsval *)&${b.ptr}` : b.ptr);
     fb.emit(`${cellSlot(bx, 0)} = ${v};`);
     // The box may be old (kernel/runtime/src/gc.h, the write barrier).
-    fb.emit(`jsosc_wb(js_as_cell(${bx}), ${v});`);
+    fb.emit(`jsc_wb(js_as_cell(${bx}), ${v});`);
     return;
   }
   fb.emit(b.volatile ? `*(volatile jsval *)&${b.ptr} = ${v};` : `${b.ptr} = ${v};`);
@@ -1113,7 +1113,7 @@ export class Compiler {
     const boxed = nestedNames((v) => {
       for (const s of program.body) walk(s, v);
     });
-    const bodyName = this.sdk ? "jsosc_body" : this.moduleId !== null ? mangle("jsbody", this.moduleId) : "jsos_main";
+    const bodyName = this.sdk ? "jsc_body" : this.moduleId !== null ? mangle("jsbody", this.moduleId) : "jsos_main";
     const fb = this.newFunction(bodyName, "void", "void");
     const moduleGlobals = new Map([...this.moduleBindings].map(([n, b]) => [n, b.ptr]));
     const cx = FnCtx.main(fb, moduleGlobals, boxed, this.symbols);
@@ -1271,12 +1271,12 @@ export class Compiler {
     const deps = this.deps.filter((dep) => dep !== id).map((dep) => (this.links.late.includes(dep) ? this.lateInit(dep) : mangle("jsinit", dep)));
     for (const dep of deps) this.module.prototype(`${dep.startsWith("jslateinit") ? "static " : ""}void ${dep}(void);`);
     if (this.dynamic) {
-      this.module.addGlobal(`static _Thread_local struct jsos_evaluation ${done} JSOSC_TLS;`);
+      this.module.addGlobal(`static _Thread_local struct jsos_evaluation ${done} JSC_TLS;`);
       f = `void ${init}(void) {\n`;
       if (deps.length) f += `  static void (*const imports[])(void) = {${deps.join(", ")}};\n`;
       f += `  jsos_module_evaluate(&${done}, ${deps.length ? "imports" : "0"}, ${deps.length}, ${body});\n}`;
     } else {
-      this.module.addGlobal(`static _Thread_local _Bool ${done} JSOSC_TLS;`);
+      this.module.addGlobal(`static _Thread_local _Bool ${done} JSC_TLS;`);
       f = `void ${init}(void) {\n  if (${done}) return;\n  ${done} = 1;\n`;
       for (const dep of deps) f += `  ${dep}();\n`;
       f += `  ${body}();\n}`;
@@ -1305,7 +1305,7 @@ export class Compiler {
     for (const [local, exported] of this.exports) for (const name of exported) names.push([name, this.moduleBindings.get(local)!.ptr]);
     names.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     const made = mangle("jsnsobj", this.moduleId!);
-    this.module.addGlobal(`static _Thread_local jsval ${made} JSOSC_TLS;`);
+    this.module.addGlobal(`static _Thread_local jsval ${made} JSC_TLS;`);
     const at = mangle("jsnsat", this.moduleId!);
     let f = `static jsval *${at}(uint32_t i) {\n  switch (i) {\n`;
     names.forEach(([, ptr], i) => (f += `  case ${i}: return &${ptr};\n`));
@@ -1351,16 +1351,16 @@ export class Compiler {
     const names = this.moduleId !== null ? this.exports.get(name) : undefined;
     if (names) {
       const g = mangle("jsx", this.moduleId!, names[0]);
-      this.module.prototype(`extern _Thread_local jsval ${g} JSOSC_TLS;`);
+      this.module.prototype(`extern _Thread_local jsval ${g} JSC_TLS;`);
       if (names.some((n) => this.links.outward.includes(n))) {
         // The program has it, for those outside the library.
         if (names.length > 1) err(this.program, `export \`${names[0]}\`: more than one name for what other libraries import is unsupported`);
         if (value !== HOLE) this.outwardVars.push(g);
         return g;
       }
-      this.module.addGlobal(`_Thread_local jsval ${g} JSOSC_TLS __attribute__((aligned(8))) = ${bits(value)};`);
+      this.module.addGlobal(`_Thread_local jsval ${g} JSC_TLS __attribute__((aligned(8))) = ${bits(value)};`);
       for (const extra of names.slice(1)) {
-        this.module.addGlobal(`extern _Thread_local jsval ${mangle("jsx", this.moduleId!, extra)} JSOSC_TLS __attribute__((alias("${g}")));`);
+        this.module.addGlobal(`extern _Thread_local jsval ${mangle("jsx", this.moduleId!, extra)} JSC_TLS __attribute__((alias("${g}")));`);
       }
       return g;
     }
@@ -1369,7 +1369,7 @@ export class Compiler {
     // are, once: GCC takes no second declaration of a static thread-local
     // variable (as it takes none for a tentative definition of one).
     const g = mangle("jsv", name);
-    this.module.prototype(`static _Thread_local jsval ${g} JSOSC_TLS __attribute__((aligned(8))) = ${bits(value)};`);
+    this.module.prototype(`static _Thread_local jsval ${g} JSC_TLS __attribute__((aligned(8))) = ${bits(value)};`);
     return g;
   }
 
@@ -1431,7 +1431,7 @@ export class Compiler {
       const ptr = mangle("jsx", dep, imported);
       if (!this.importedGlobals.has(ptr)) {
         this.importedGlobals.add(ptr);
-        this.module.prototype(`extern _Thread_local jsval ${ptr} JSOSC_TLS;`);
+        this.module.prototype(`extern _Thread_local jsval ${ptr} JSC_TLS;`);
       }
       const local = spec.local.name;
       const sym = this.symbols.symbol(spec.local.start);
