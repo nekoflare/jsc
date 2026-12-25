@@ -1,9 +1,13 @@
 {
   "name": "jsc",
   "private": true,
+  "description": "An ahead-of-time compiler from JavaScript to C, TypeScriptOS's",
   "license": "MIT",
   "type": "module",
   "bin": { "jsc": "src/main.ts" },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
   "dependencies": {
     "oxc-parser": "^0.161.0"
   },
