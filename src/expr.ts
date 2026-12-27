@@ -872,11 +872,13 @@ proto.objectLiteral = function (cx, o) {
 };
 
 /**
- * An object literal of plain `key: value` properties with static keys (a
- * few at least): the values are evaluated in order into an array (or are a
+ * An object literal of plain `key: value` properties with static keys (one
+ * at least): the values are evaluated in order into an array (or are a
  * constant table), and one call defines them all, from a table of the
  * keys, each through a transition cache of its own. Doom's tables of
- * thousands of records were a call and a key per property.
+ * thousands of records were a call and a key per property. Small ones gain
+ * too: the object is made with room for its properties in itself, where
+ * defining them one by one makes a second cell for them.
  */
 proto.objectLiteralTable = function (cx, o) {
   const props: [number[], Node][] = [];
@@ -887,7 +889,7 @@ proto.objectLiteralTable = function (cx, o) {
     props.push([units, p.value]);
   }
   // A value array live across a suspension isn't worth the trouble.
-  if (props.length < 4 || cx.coro) return null;
+  if (!props.length || cx.coro) return null;
   const n = props.length;
   const id = this.nextElems++;
   this.stringTable(`jskeys_${id}`, props.map(([units]) => units));
