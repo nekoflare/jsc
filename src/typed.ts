@@ -109,7 +109,7 @@ declare module "./codegen.ts" {
     invariantValue(cx: FnCtx, e: Node): string;
     exact(cx: FnCtx, name: string, at: number): Binding | null;
     uncheckedIndex(cx: FnCtx, m: Node): string | null;
-    countedCopy(cx: FnCtx, s: Node, name: string, si: string, lim: string, join: string, unchecked: Set<string> | null): void;
+    countedCopy(cx: FnCtx, s: Node, name: string, si: string, lim: string, step: string | null, join: string, unchecked: Set<string> | null): void;
     setIntSlot(cx: FnCtx, name: string, slot: string | null): void;
     tryMathCall(cx: FnCtx, call: Node): Val | null;
     tryInline(cx: FnCtx, call: Node): Val | null;
@@ -1159,11 +1159,12 @@ proto.versionedBody = function (cx, src, views, nums, stmts, small) {
 
 // ------------------------------------------------------------- counted loops
 //
-// `for (let i = a; i < b; i++) body` (or `<=`, `++i`, `i += 1`) where the
-// body never assigns `i` and `b` is a numeric expression of literals,
-// locals the loop doesn't assign and views' lengths (or a local that might
-// not be a number, checked on entry): when `a` is an int32 and the bound
-// keeps `i` within int32, a copy of the loop counts in an `int32_t` (which
+// `for (let i = a; i < b; i++) body` (or `<=`, `++i`, `i += c`) where the
+// body never assigns `i`, and `b` and `c` are numeric expressions of
+// literals, locals the loop doesn't assign and views' lengths (`b` also a
+// local that might not be a number, checked on entry): when `a` is an int32,
+// `c` a positive one and the bound keeps `i` within int32, the step past it
+// included, a copy of the loop counts in an `int32_t` (which
 // reads of `i` use: an index without conversions, and the C compiler sees
 // an integer induction variable); otherwise the generic loop runs. Loops
 // inside the generic copy aren't versioned again, so copies grow with
@@ -1180,6 +1181,8 @@ interface Counted {
   /** A local that may not hold a number (checked on entry), or a numeric expression evaluated once, with no side effects. */
   bound: { k: "var"; b: Binding } | { k: "expr"; e: Node };
   inclusive: boolean;
+  /** What each iteration adds, evaluated once as `bound` is; null for 1. */
+  step: Node | null;
   /**
    * Element accesses `v[i]`, `v[c + i]`, `v[i + c]` of views, with `c`
    * invariant: a copy of the loop leaves them unchecked when the entry
@@ -1279,11 +1282,15 @@ proto.countedLoop = function (cx, s) {
   const b = cx.lookup(name);
   if (!b || !b.numeric || b.init !== "yes") return null;
   const u = s.update ? strip(s.update) : null;
+  const assigned = [name];
+  const reads: string[] = [];
   let steps = false;
+  let step: Node | null = null;
   if (u?.type === "UpdateExpression") steps = u.operator === "++" && u.argument.type === "Identifier" && u.argument.name === name;
   else if (u?.type === "AssignmentExpression") {
     const r = strip(u.right);
-    steps = u.operator === "+=" && u.left.type === "Identifier" && u.left.name === name && literalKind(r) === "number" && r.value === 1;
+    steps = u.operator === "+=" && u.left.type === "Identifier" && u.left.name === name && this.invariant(cx, r, reads);
+    if (literalKind(r) !== "number" || r.value !== 1) step = r;
   }
   const test = s.test ? strip(s.test) : null;
   if (test?.type !== "BinaryExpression") return null;
@@ -1293,13 +1300,9 @@ proto.countedLoop = function (cx, s) {
   else return null;
   const tl = strip(test.left);
   if (!steps || tl.type !== "Identifier" || tl.name !== name) return null;
-  const assigned = [name];
-  const reads: string[] = [];
   const right = strip(test.right);
   let bound: Counted["bound"];
   if (this.invariant(cx, right, reads)) {
-    if (reads.includes(name)) return null;
-    assigned.push(...reads);
     bound = { k: "expr", e: right };
   } else if (right.type === "Identifier") {
     const rb = cx.resolve(right.name, right.start);
@@ -1309,6 +1312,8 @@ proto.countedLoop = function (cx, s) {
     assigned.push(right.name);
     bound = { k: "var", b: rb };
   } else return null;
+  if (reads.includes(name)) return null;
+  assigned.push(...reads);
   // Accesses to leave unchecked, and what their offsets read.
   const accesses: Access[] = [];
   walk(s.body, (m) => {
@@ -1323,7 +1328,7 @@ proto.countedLoop = function (cx, s) {
     accesses.push({ member: spanKey(m), object: m.object, offset: a.offset });
   });
   if (assignsAny(this, s.body, assigned)) return null;
-  return { name, bound, inclusive, accesses } satisfies Counted;
+  return { name, bound, inclusive, step, accesses } satisfies Counted;
 };
 
 proto.countedFor = function (cx, s, counted) {
@@ -1347,10 +1352,20 @@ proto.countedFor = function (cx, s, counted) {
   const sOk = inI32(start);
   const si = fb.value("int32_t", `(int32_t)(${sOk} ? ${start} : 0.0)`);
   const lOk = inI32(limit);
+  // The step as an int32 of at least 1, and whether it is one. The counter
+  // ends at most a step past the limit's last value, which has to fit too.
+  let step: string | null = null;
+  let stepOk = "";
+  if (c.step) {
+    const by = this.invariantValue(cx, c.step);
+    const rng = fb.value("int", `${by} >= 1.0 && ${by} <= 2147483647.0`);
+    step = fb.value("int32_t", `(int32_t)(${rng} ? ${by} : 1.0)`);
+    stepOk = ` && ${rng} && (double)${step} == ${by} && ${limit} - 1.0 + ${by} <= 2147483647.0`;
+  }
   // -0 compares equal to 0 but must stay -0.
   const ok = fb.value(
     "int",
-    `${sOk} && (double)${si} == ${start} && jsc_double_bits(${start}) != 0x8000000000000000ull && ${lOk} && ${isNumber}`,
+    `${sOk} && (double)${si} == ${start} && jsc_double_bits(${start}) != 0x8000000000000000ull && ${lOk} && ${isNumber}${stepOk}`,
   );
   const fast = fb.label("counted");
   const generic = fb.label("counted_generic");
@@ -1361,13 +1376,17 @@ proto.countedFor = function (cx, s, counted) {
   fb.block(fast);
   const lim = fb.value("int32_t", `(int32_t)(${lOk} ? ${limit} : 0.0)`);
   if (c.accesses.length === 0) {
-    this.countedCopy(cx, s, c.name, si, lim, join, null);
+    this.countedCopy(cx, s, c.name, si, lim, step, join, null);
   } else {
     // Every access the copy leaves unchecked is in bounds for every value of
     // the counter (or there are none).
     const conds: string[] = [];
     const s64 = fb.value("int64_t", `(int64_t)${si}`);
-    const last = fb.value("int64_t", `(int64_t)${lim} - 1`);
+    // The counter's last value (if it has any: `lim` > `si`).
+    const last = fb.value(
+      "int64_t",
+      step ? `${lim} > ${si} ? ${s64} + (int64_t)(((uint32_t)${lim} - 1u - (uint32_t)${si}) / (uint32_t)${step}) * ${step} : ${s64}` : `(int64_t)${lim} - 1`,
+    );
     for (const a of c.accesses) {
       const view = this.exact(cx, a.object.name, a.object.start)!.view!;
       const off = a.offset ? this.invariantValue(cx, a.offset) : "0.0";
@@ -1380,14 +1399,14 @@ proto.countedFor = function (cx, s, counted) {
     const checkedL = fb.label("counted_checked");
     fb.cbr(okAll, uncheckedL, checkedL);
     fb.block(uncheckedL);
-    this.countedCopy(cx, s, c.name, si, lim, join, new Set(c.accesses.map((a) => a.member)));
+    this.countedCopy(cx, s, c.name, si, lim, step, join, new Set(c.accesses.map((a) => a.member)));
     fb.block(checkedL);
     cx.pendingLabels = [...labels];
     // The rare copy: loops inside it aren't versioned again.
     const outer = cx.noLoopVersions;
     cx.noLoopVersions = true;
     try {
-      this.countedCopy(cx, s, c.name, si, lim, join, null);
+      this.countedCopy(cx, s, c.name, si, lim, step, join, null);
     } finally {
       cx.noLoopVersions = outer;
     }
@@ -1405,8 +1424,8 @@ proto.countedFor = function (cx, s, counted) {
   fb.block(join);
 };
 
-/** One copy of a counted loop with an int32_t counter from `si` to `lim`; `unchecked`: the element accesses it indexes without bounds checks. */
-proto.countedCopy = function (cx, s, name, si, lim, join, unchecked) {
+/** One copy of a counted loop with an int32_t counter from `si` to `lim` by `step` (1 if null); `unchecked`: the element accesses it indexes without bounds checks. */
+proto.countedCopy = function (cx, s, name, si, lim, step, join, unchecked) {
   const fb = cx.fb;
   const iv = fb.slot("iv", "int32_t");
   fb.emit(`${iv} = ${si};`);
@@ -1426,7 +1445,7 @@ proto.countedCopy = function (cx, s, name, si, lim, join, unchecked) {
   }
   fb.block(updateL);
   const i2 = fb.value("int32_t", iv);
-  fb.emit(`${iv} = ${i2} + 1;`);
+  fb.emit(`${iv} = ${i2} + ${step ?? "1"};`);
   fb.br(condL);
   this.setIntSlot(cx, name, null);
 };
