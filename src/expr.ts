@@ -51,6 +51,7 @@ declare module "./codegen.ts" {
     call(cx: FnCtx, call: Node): string;
     invoke(cx: FnCtx, f: string, self: string, argc: string, argv: string, what: string, ic?: string): string;
     memberCallee(cx: FnCtx, m: Node): [string, string, string?];
+    isCharCodeAt(m: Node): boolean;
     taggedTemplate(cx: FnCtx, t: Node): string;
     args(cx: FnCtx, args: Node[]): string[];
     spreadArgs(cx: FnCtx, args: Node[]): string;
@@ -682,6 +683,8 @@ proto.call = function (cx, call) {
   // `o.push(v)`: an array's append in place (compiled.h).
   if (callIc && !this.sdk && args.length === 1 && callee.type === "MemberExpression" && memberKind(callee) === "static" && callee.property.name === "push")
     return fb.value("jsval", `jsosf_push1(${f}, ${self}, ${args[0]}, ${callIc}, ${what})`);
+  // `s.charCodeAt(i)`: a string's unit read in place, likewise.
+  if (callIc && args.length === 1 && this.isCharCodeAt(callee)) return fb.value("jsval", `jsosf_char_code_at(${f}, ${self}, ${args[0]}, ${callIc}, ${what})`);
   const [argc, argv] = this.argv(cx, args);
   if (direct) return fb.value("jsval", `${direct}(${f}, ${self}, ${argc}, ${argv})`);
   return this.invoke(cx, f, self, argc, argv, what, callIc);
@@ -705,7 +708,13 @@ proto.memberCallee = function (cx, m) {
   const [obj, key] = this.memberParts(cx, m);
   if (memberKind(m) !== "static") return [cx.fb.value("jsval", `jsos_get(${obj}, ${key})`), obj];
   const ic = this.icGlobal(true);
-  return [cx.fb.value("jsval", `jsosf_get_ic(${obj}, ${key}, ${ic})`), obj, ic];
+  const get = this.isCharCodeAt(m) ? "jsosf_get_string_method" : "jsosf_get_ic";
+  return [cx.fb.value("jsval", `${get}(${obj}, ${key}, ${ic})`), obj, ic];
+};
+
+/** `o.charCodeAt`, most likely a string's: compiled.h has its lookup and its call in place (the SDK's code has neither). */
+proto.isCharCodeAt = function (m) {
+  return !this.sdk && m.type === "MemberExpression" && memberKind(m) === "static" && m.property.name === "charCodeAt";
 };
 
 /**
