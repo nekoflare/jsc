@@ -295,6 +295,20 @@ proto.exprAt = function (cx, e) {
             const [obj, key] = this.memberParts(cx, arg);
             return fb.value("jsval", `jsos_delete(${obj}, ${key})`);
           }
+          // `delete a?.b`: what the chain ends in is deleted; if it's cut short, there's nothing to.
+          if (arg.type === "ChainExpression" && strip(arg.expression).type === "MemberExpression") {
+            const slot = fb.slot("chain");
+            const end = fb.label("chain_end");
+            cx.chains.push([slot, end]);
+            try {
+              const [obj, key] = this.memberParts(cx, strip(arg.expression));
+              fb.emit(`${slot} = jsos_delete(${obj}, ${key});`);
+            } finally {
+              cx.chains.pop();
+            }
+            fb.block(end);
+            return fb.value("jsval", `${slot} == JS_UNDEFINED ? JS_TRUE : ${slot}`);
+          }
           this.expr(cx, arg);
           return "JS_TRUE";
         }
