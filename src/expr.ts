@@ -32,6 +32,7 @@ import { FALSE, HOLE, NULL, TRUE, UNDEFINED, bits, num, numberBits } from "./val
 declare module "./codegen.ts" {
   interface Compiler {
     cond(cx: FnCtx, e: Node): string;
+    typeofTest(cx: FnCtx, e: Node): string | null;
     truthy(cx: FnCtx, v: string): string;
     exprNamed(cx: FnCtx, e: Node, name: string): string;
     expr(cx: FnCtx, e: Node): string;
@@ -152,12 +153,31 @@ const proto = Compiler.prototype;
 proto.cond = function (cx, e) {
   const t = this.tryNumCompare(cx, e);
   if (t !== null) return t;
+  const type = this.typeofTest(cx, e);
+  if (type !== null) return type;
   if (this.isNum(cx, e)) {
     const d = this.texprF64(cx, e);
     return cx.fb.value("int", `${d} < 0 || ${d} > 0`);
   }
   const v = this.expr(cx, e);
   return this.truthy(cx, v);
+};
+
+/** What `typeof` gives, but for what isn't of the language. */
+const TYPES = new Set(["undefined", "object", "boolean", "number", "string", "symbol", "bigint", "function"]);
+
+/** `typeof x === "number"` and its like, as a C condition that looks at x's tag; null for any other expression. */
+proto.typeofTest = function (cx, e) {
+  e = strip(e);
+  if (this.sdk || e.type !== "BinaryExpression" || !/^[!=]==?$/.test(e.operator)) return null;
+  const [l, r] = [strip(e.left), strip(e.right)];
+  const isTypeof = (n: Node) => n.type === "UnaryExpression" && n.operator === "typeof";
+  const [of, type] = isTypeof(l) ? [l, r] : [r, l];
+  if (!isTypeof(of) || literalKind(type) !== "string" || !TYPES.has(type.value)) return null;
+  // (A name that isn't bound is no ReferenceError here: jsos_global_typeof.)
+  if (this.staticTypeof(cx, of.argument) !== null || this.unboundName(cx, of.argument) !== null) return null;
+  const v = this.expr(cx, of.argument);
+  return cx.fb.value("int", `${e.operator[0] === "!" ? "!" : ""}jsc_is_${type.value}(${v})`);
 };
 
 proto.truthy = function (cx, v) {
@@ -271,6 +291,8 @@ proto.exprAt = function (cx, e) {
         const key = this.private(name).kind === "field" ? this.privateBinding(cx, name) : this.privateBinding(cx, `${name} brand`);
         return fb.value("jsval", `jsos_private_in(${key}, ${o}, ${what})`);
       }
+      const test = this.typeofTest(cx, e);
+      if (test !== null) return fb.value("jsval", `jsc_bool(${test})`);
       const l = this.expr(cx, e.left);
       const r = this.expr(cx, e.right);
       const op = BINARY[e.operator];
