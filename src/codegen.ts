@@ -146,6 +146,7 @@ export const INTRINSICS: ReadonlyMap<string, number> = new Map([
   ["agentWait", 1],
   ["agentsQuiet", 0],
   ["agentsBusy", 0],
+  ["agentsUsage", 0],
   ["clockVirtual", 0],
   ["clockNow", 0],
   ["clockSet", 1],
